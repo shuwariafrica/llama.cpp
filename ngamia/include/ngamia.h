@@ -95,8 +95,11 @@ NGAMIA_API void ngamia_log_collect(int32_t minimum, size_t capacity);
 // ggml_log_level) when one is there, 0 on timeout. `*dropped` (may be NULL) receives the lines dropped since the
 // last take.
 NGAMIA_API int32_t ngamia_log_take(int32_t timeout_ms, int32_t * level, char ** text, uint64_t * dropped);
-// The last error line llama, ggml or mtmd logged on the calling thread since the last call, whatever the route
-// (released with ngamia_free), or NULL: what a call that returns only NULL or a code failed on.
+// Every error line llama, ggml or mtmd logged on the calling thread since the last call, whatever the route, in the
+// order logged and joined by newlines, so a failure's cause comes before its generic wrappers: at most the first 16,
+// then, where more were logged, a line "<n> more error lines dropped". The call clears them. NULL when none was logged.
+// Released with ngamia_free. Called before a call that returns only NULL or a code, and again after it fails, it gives
+// that call's error lines.
 NGAMIA_API char * ngamia_last_error(void);
 
 // ---------------------------------------------------------------------------------------------------------

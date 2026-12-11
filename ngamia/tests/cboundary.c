@@ -2,14 +2,17 @@
 // a token outside the vocabulary, a sequence outside the context, a sample at an entry that did not output, a replayed
 // token the grammar refuses, a replayed end of generation the grammar does not accept, sampler parameters naming a
 // stage, a Mirostat version or a trigger kind common/ does not know, chat inputs naming a tool choice or a part kind
-// outside their enums, and a set of draft kinds the speculative drivers
-// cannot run. Each case asserts the code and that the process lives on to the next. Exit 0 only when every check holds.
+// outside their enums, and a set of draft kinds the speculative drivers cannot run. Each case asserts the code and that the
+// process lives on to the next. A failed load's error lines reach the caller whole, cause first, and bounded. Exit 0 only
+// when every check holds.
 // Usage: ngamia-test-cboundary <model>
 #include "llama.h"
 #include "ngamia.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 static int passes = 0, fails = 0;
 
@@ -23,10 +26,36 @@ static void check(const char * name, int ok, const char * detail) {
     }
 }
 
-static void quiet(enum ggml_log_level level, const char * text, void * data) {
-    (void) level;
-    (void) text;
-    (void) data;
+// The number of lines in `text`, and the first and last of them (copied, truncated to `cap` bytes).
+static int lines_of(const char * text, char * first, char * last, size_t cap) {
+    int n = 0;
+    first[0] = last[0] = '\0';
+    for (const char * p = text; p != NULL && *p != '\0';) {
+        const char * end = strchr(p, '\n');
+        const size_t len = end ? (size_t) (end - p) : strlen(p);
+        const size_t k = len < cap - 1 ? len : cap - 1;
+        if (n == 0) {
+            memcpy(first, p, k);
+            first[k] = '\0';
+        }
+        memcpy(last, p, k);
+        last[k] = '\0';
+        n++;
+        p = end ? end + 1 : NULL;
+    }
+    return n;
+}
+
+// A file that is not GGUF, loaded `times` times: every load must fail.
+static int load_not_gguf(const char * path, int times) {
+    struct llama_model_params mp = llama_model_default_params();
+    int failed = 0;
+    for (int i = 0; i < times; i++) {
+        struct llama_model * m = llama_model_load_from_file(path, mp);
+        failed += m == NULL;
+        llama_model_free(m);
+    }
+    return failed == times;
 }
 
 int main(int argc, char ** argv) {
@@ -34,7 +63,46 @@ int main(int argc, char ** argv) {
         fprintf(stderr, "usage: cboundary <model>\n");
         return 2;
     }
-    llama_log_set(quiet, NULL);
+    ngamia_log_discard();
+    char detail[256];
+
+    // a failed call's error lines: every one, cause first, taken once, at most 16 and then how many were dropped
+    {
+        char path[] = "/tmp/ngamia-cboundary-XXXXXX";
+        const int fd = mkstemp(path);
+        const int written = fd >= 0 && write(fd, "not a model\n", 12) == 12;
+        if (fd >= 0) {
+            close(fd);
+        }
+        ngamia_free(ngamia_last_error());
+        char first[160], last[160];
+        const int refused = written && load_not_gguf(path, 1);
+        char * e = ngamia_last_error();
+        const int k = lines_of(e, first, last, sizeof first);
+        snprintf(detail, sizeof detail, "load %s; %d lines, first \"%s\", last \"%s\"", refused ? "refused" : "NOT refused", k, first, last);
+        check("a failed load's error lines reach the caller whole, its cause before llama's \"failed to load model\"",
+              refused && k >= 2 && strstr(first, "failed to load model") == NULL && strstr(last, "failed to load model") != NULL, detail);
+        ngamia_free(e);
+
+        char * again = ngamia_last_error();
+        snprintf(detail, sizeof detail, "second take -> %s", again ? again : "NULL");
+        check("a take clears the error lines: a second take with no error since returns NULL", again == NULL, detail);
+        ngamia_free(again);
+
+        const int times = k > 0 ? 16 / k + 2 : 2;
+        char first_n[160], last_n[160];
+        const int refused_n = load_not_gguf(path, times);
+        char * many = ngamia_last_error();
+        const int n = lines_of(many, first_n, last_n, sizeof first_n);
+        unsigned dropped = 0;
+        const int counted = sscanf(last_n, "%u more error lines dropped", &dropped) == 1;
+        snprintf(detail, sizeof detail, "%d loads of %d lines: %d lines, first \"%s\", last \"%s\"", times, k, n, first_n, last_n);
+        check("at most 16 error lines are kept, the first, then a line counting the rest",
+              refused_n && n == 17 && strcmp(first_n, first) == 0 && counted && (int) dropped == times * k - 16, detail);
+        ngamia_free(many);
+        remove(path);
+    }
+
     struct llama_model_params mp = llama_model_default_params();
     mp.n_gpu_layers = 0;
     struct llama_model * model = llama_model_load_from_file(argv[1], mp);
@@ -51,7 +119,6 @@ int main(int argc, char ** argv) {
     }
     const struct llama_vocab * vocab = llama_model_get_vocab(model);
     const int32_t n_vocab = llama_vocab_n_tokens(vocab);
-    char detail[256];
 
     // capacity, vocabulary and sequence are checked as each entry is added
     int32_t last = 0;

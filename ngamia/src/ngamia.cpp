@@ -211,11 +211,13 @@ extern "C" ngamia_status ngamia_init(void) {
 namespace {
 std::atomic<int32_t> log_minimum{ GGML_LOG_LEVEL_NONE };
 
-// Per thread: the level a continuation line continues, the line being assembled, and the last error line.
-thread_local int32_t     t_last_level = GGML_LOG_LEVEL_NONE;
-thread_local std::string t_line;
-thread_local std::string t_error;
-thread_local bool        t_has_error = false;
+// Per thread: the level a continuation line continues, the line being assembled, and the error lines since the last
+// take: the first k_errors_kept of them, and a count of the rest.
+constexpr size_t k_errors_kept = 16;
+thread_local int32_t                  t_last_level = GGML_LOG_LEVEL_NONE;
+thread_local std::string              t_line;
+thread_local std::vector<std::string> t_errors;
+thread_local uint64_t                 t_errors_dropped = 0;
 
 struct collected_line {
     int32_t     level;
@@ -238,7 +240,7 @@ collector & the_collector() {
 enum class route { discard, stderr_lines, collect };
 std::atomic<route> log_route{ route::discard };
 
-// Every line passes here whatever the route: the error line is kept for ngamia_last_error.
+// Every line passes here whatever the route: error lines are kept for ngamia_last_error.
 void log_cb(enum ggml_log_level level, const char * text, void *) {
     if (text == nullptr) {
         return;
@@ -252,8 +254,11 @@ void log_cb(enum ggml_log_level level, const char * text, void *) {
     std::string line;
     line.swap(t_line);
     if (l == GGML_LOG_LEVEL_ERROR) {
-        t_error = line.substr(0, line.size() - 1);
-        t_has_error = true;
+        if (t_errors.size() < k_errors_kept) {
+            t_errors.push_back(line.substr(0, line.size() - 1));
+        } else {
+            ++t_errors_dropped;
+        }
     }
     if (l < log_minimum.load()) {
         return;
@@ -331,11 +336,21 @@ extern "C" int32_t ngamia_log_take(int32_t timeout_ms, int32_t * level, char ** 
 }
 
 extern "C" char * ngamia_last_error(void) {
-    if (!t_has_error) {
+    if (t_errors.empty()) {
         return nullptr;
     }
-    t_has_error = false;
-    return dup_c(t_error);
+    std::string text;
+    for (const auto & e : t_errors) {
+        text += e;
+        text += '\n';
+    }
+    if (t_errors_dropped > 0) {
+        text += std::to_string(t_errors_dropped) + " more error lines dropped\n";
+    }
+    text.pop_back();
+    t_errors.clear();
+    t_errors_dropped = 0;
+    return dup_c(text);
 }
 
 extern "C" ngamia_status ngamia_random_bytes(uint8_t * out, size_t n) {
