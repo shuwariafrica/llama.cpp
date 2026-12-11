@@ -569,7 +569,8 @@ value for_statement::execute_impl(context & ctx) const {
         chars.reserve(str_val->val_str.length());
         for (size_t i = 0; i < str_val->val_str.length(); ++i) {
             if (auto byte = str_val->val_str.byte_at(i)) {
-                chars.push_back(mk_val<value_string>(std::string(1, *byte)));
+                // each byte keeps the mark of the part it came from
+                chars.push_back(mk_val<value_string>(string(std::string(1, *byte), str_val->val_str.mark_at(i))));
             }
         }
         iterable_val = mk_val<value_array>(std::move(chars));
@@ -998,7 +999,8 @@ value member_expression::execute_impl(context & ctx) const {
                 if (index >= 0 && static_cast<uint64_t>(index) < len) {
                     const auto byte = str->val_str.byte_at(static_cast<size_t>(index));
                     if (byte) {
-                        val = mk_val<value_string>(std::string(1, *byte));
+                        // the byte keeps the mark of the part it came from
+                        val = mk_val<value_string>(string(std::string(1, *byte), str->val_str.mark_at(static_cast<size_t>(index))));
                     }
                 }
             }

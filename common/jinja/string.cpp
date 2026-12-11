@@ -142,8 +142,27 @@ bool string::is_lowercase() const {
     return true;
 }
 
+bool string::any_input() const {
+    for (const auto & part : parts) {
+        if (part.is_input() && !part.val.empty()) {
+            return true;
+        }
+    }
+    return false;
+}
+
+uint32_t string::mark_at(size_t index) const {
+    for (const auto & part : parts) {
+        if (index < part.val.size()) {
+            return part.mark;
+        }
+        index -= part.val.size();
+    }
+    return 0;
+}
+
 void string::mark_input_based_on(const string & other) {
-    const uint32_t mark = other.common_mark();
+    const uint32_t mark = other.common_mark() | (other.any_input() ? MARK_INPUT : 0u);
     for (auto & part : parts) {
         part.mark |= mark;
     }

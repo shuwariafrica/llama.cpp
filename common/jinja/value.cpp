@@ -290,7 +290,12 @@ static value tojson(const func_args & args) {
     if (ensure_ascii) {
         json_str = json_ensure_ascii_preserving_format(json_str);
     }
-    return mk_val<value_string>(json_str);
+    // many-to-one: the JSON is input wherever input reached it
+    auto res = mk_val<value_string>(json_str);
+    if (args.get_pos(0)->as_repr_has_input()) {
+        res->val_str.mark_input();
+    }
+    return res;
 }
 
 static value & get_attribute(const value & val, const value & attr, value & default_val) {
@@ -414,6 +419,15 @@ static value toobject(const func_args & args) {
     return out;
 }
 
+// strftime_now copies its format's own text into the output: the output is input when the format is
+static func_handler marked_by_format(func_handler impl) {
+    return [impl](const func_args & args) -> value {
+        value res = impl(args);
+        cast_val<value_string>(res)->val_str.mark_input_based_on(args.get_pos(0)->as_string());
+        return res;
+    };
+}
+
 const func_builtins & global_builtins() {
     static const func_builtins builtins = {
         {"raise_exception", [](const func_args & args) -> value {
@@ -428,7 +442,7 @@ const func_builtins & global_builtins() {
             cast_val<value_object>(out)->has_builtins = false;
             return out;
         }},
-        {"strftime_now", [](const func_args & args) -> value {
+        {"strftime_now", marked_by_format([](const func_args & args) -> value {
             args.ensure_vals<value_string>();
             std::string format = args.get_pos(0)->as_string().str();
             // get current time
@@ -447,7 +461,7 @@ const func_builtins & global_builtins() {
             } else {
                 throw raised_exception("strftime_now: failed to format time");
             }
-        }},
+        })},
         {"range", [](const func_args & args) -> value {
             args.ensure_count(1, 3);
             args.ensure_vals<value_int, value_int, value_int>(true, false, false);
@@ -838,14 +852,18 @@ const func_builtins & value_string_t::get_builtins() const {
             auto result = mk_val<value_array>();
             size_t pos = 0;
             std::string token;
+            const jinja::string & source = cast_val<value_string>(args.get_pos(0))->val_str;
             while ((pos = str.find(delim)) != std::string::npos && maxsplit != 0) {
                 token = str.substr(0, pos);
-                result->push_back(mk_val<value_string>(token));
+                // one-to-many: every piece keeps the mark of the input string
+                auto piece = mk_val<value_string>(token);
+                piece->val_str.mark_input_based_on(source);
+                result->push_back(std::move(piece));
                 str.erase(0, pos + delim.length());
                 --maxsplit;
             }
             auto res = mk_val<value_string>(str);
-            res->val_str.mark_input_based_on(cast_val<value_string>(args.get_pos(0))->val_str);
+            res->val_str.mark_input_based_on(source);
             result->push_back(std::move(res));
             return result;
         }},
@@ -865,14 +883,18 @@ const func_builtins & value_string_t::get_builtins() const {
             auto result = mk_val<value_array>();
             size_t pos = 0;
             std::string token;
+            const jinja::string & source = cast_val<value_string>(args.get_pos(0))->val_str;
             while ((pos = str.rfind(delim)) != std::string::npos && maxsplit != 0) {
                 token = str.substr(pos + delim.length());
-                result->push_back(mk_val<value_string>(token));
+                // one-to-many: every piece keeps the mark of the input string
+                auto piece = mk_val<value_string>(token);
+                piece->val_str.mark_input_based_on(source);
+                result->push_back(std::move(piece));
                 str.erase(pos);
                 --maxsplit;
             }
             auto res = mk_val<value_string>(str);
-            res->val_str.mark_input_based_on(cast_val<value_string>(args.get_pos(0))->val_str);
+            res->val_str.mark_input_based_on(source);
             result->push_back(std::move(res));
             result->reverse();
             return result;
@@ -906,6 +928,10 @@ const func_builtins & value_string_t::get_builtins() const {
             }
             auto res = mk_val<value_string>(str);
             res->val_str.mark_input_based_on(cast_val<value_string>(args.get_pos(0))->val_str);
+            // many-to-one: the replacement text it inserted counts as much as the string it went into
+            if (count != 0 && old_str != new_str) {
+                res->val_str.mark_input_based_on(cast_val<value_string>(args.get_pos(2))->val_str);
+            }
             return res;
         }},
         {"format", [](const func_args & args) -> value {
@@ -914,7 +940,7 @@ const func_builtins & value_string_t::get_builtins() const {
                 throw raised_exception("format() first argument must be a string");
             }
             const jinja::string & fmt = val_input->as_string();
-            const uint32_t fmt_mark = fmt.common_mark();
+            const uint32_t fmt_mark = fmt.common_mark() | (fmt.any_input() ? MARK_INPUT : 0u);
 
             const std::string str = fmt.str();
             jinja::string result;
@@ -1070,6 +1096,9 @@ const func_builtins & value_string_t::get_builtins() const {
 
             auto res = mk_val<value_string>(indented);
             res->val_str.mark_input_based_on(val_input->as_string());
+            if (is_val<value_string>(val_width)) {
+                res->val_str.mark_input_based_on(val_width->as_string());
+            }
             return res;
         }},
         {"join", string_join_not_implemented},
@@ -1204,8 +1233,9 @@ const func_builtins & value_array_t::get_builtins() const {
             value attribute = args.get_kwarg_or_pos("attribute", 2);
             value undef = mk_val<value_undefined>();
             const auto & arr = args.get_pos(0)->as_array();
-            const std::string delim = val_delim->is_undefined() ? "" : val_delim->as_string().str();
-            std::string result;
+            const jinja::string delim = val_delim->is_undefined() ? jinja::string() : val_delim->as_string();
+            // a concatenation: each element and delimiter keeps its own parts, as `~` does
+            jinja::string result;
             for (size_t i = 0; i < arr.size(); ++i) {
                 value val_arr = arr[i];
                 if (!attribute->is_undefined()) {
@@ -1214,9 +1244,9 @@ const func_builtins & value_array_t::get_builtins() const {
                 if (!is_val<value_string>(val_arr) && !is_val<value_int>(val_arr) && !is_val<value_float>(val_arr)) {
                     throw raised_exception("join() can only join arrays of strings or numerics");
                 }
-                result += val_arr->as_string().str();
+                result.append(val_arr->as_string());
                 if (i < arr.size() - 1) {
-                    result += delim;
+                    result.append(delim);
                 }
             }
             return mk_val<value_string>(result);
@@ -1610,7 +1640,10 @@ static value from_json(const common_json & j, uint32_t mark, int depth = 0) {
     } else if (j.is_object()) {
         auto obj = mk_val<value_object>();
         for (auto it = j.begin(); it != j.end(); ++it) {
-            obj->insert(it.key(), from_json(it.value(), mark, depth + 1));
+            // a key is input as its value is (a tool's parameter names come from whoever declared the tool)
+            auto key = mk_val<value_string>(it.key());
+            key->mark_input(mark);
+            obj->insert(key, from_json(it.value(), mark, depth + 1));
         }
         return obj;
     } else {

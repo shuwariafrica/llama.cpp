@@ -141,6 +141,8 @@ struct value_t {
     virtual int64_t as_int() const { throw_type_error("is not an int value"); }
     virtual double as_float() const { throw_type_error("is not a float value"); }
     virtual string as_string() const { throw_type_error("is not a string value"); }
+    // whether a string reachable from this value carries input (what its repr or JSON is built from)
+    virtual bool as_repr_has_input() const { return false; }
     virtual bool as_bool() const { throw_type_error("is not a bool value"); }
     virtual const std::vector<value> & as_array() const { throw_type_error("is not an array value"); }
     virtual const std::vector<std::pair<value, value>> & as_ordered_object() const { throw_type_error("is not an object value"); }
@@ -337,6 +339,7 @@ struct value_string_t : public value_t {
     value_string_t(string && v) : value_t(kind_id), val_str(std::move(v)) {}
     virtual std::string type() const override { return "String"; }
     virtual string as_string() const override { return val_str; }
+    virtual bool as_repr_has_input() const override { return val_str.any_input(); }
     virtual std::string as_repr() const override {
         std::ostringstream ss;
         for (const auto & part : val_str.parts) {
@@ -444,6 +447,14 @@ struct value_array_t : public value_t {
     virtual std::string type() const override { return "Array"; }
     virtual bool is_immutable() const override { return false; }
     virtual const std::vector<value> & as_array() const override { return val_arr; }
+    virtual bool as_repr_has_input() const override {
+        for (const auto & item : val_arr) {
+            if (item->as_repr_has_input()) {
+                return true;
+            }
+        }
+        return false;
+    }
     virtual string as_string() const override {
         const bool immutable = is_immutable();
         std::ostringstream ss;
@@ -457,7 +468,12 @@ struct value_array_t : public value_t {
             ss << ",";
         }
         ss << (immutable ? ")" : "]");
-        return ss.str();
+        // many-to-one: the repr is input wherever input reached it
+        string res(ss.str());
+        if (as_repr_has_input()) {
+            res.mark_input();
+        }
+        return res;
     }
     virtual bool as_bool() const override {
         return !val_arr.empty();
@@ -564,6 +580,14 @@ struct value_object_t : public value_t {
     virtual std::string type() const override { return "Object"; }
     virtual bool is_immutable() const override { return false; }
     virtual const std::vector<std::pair<value, value>> & as_ordered_object() const override { return val_obj; }
+    virtual bool as_repr_has_input() const override {
+        for (const auto & [key, val] : val_obj) {
+            if (key->as_repr_has_input() || val->as_repr_has_input()) {
+                return true;
+            }
+        }
+        return false;
+    }
     virtual string as_string() const override {
         std::ostringstream ss;
         ss << "{";
@@ -573,7 +597,12 @@ struct value_object_t : public value_t {
             ss << value_to_string_repr(key) << ": " << value_to_string_repr(val);
         }
         ss << "}";
-        return ss.str();
+        // many-to-one: the repr is input wherever input reached it
+        string res(ss.str());
+        if (as_repr_has_input()) {
+            res.mark_input();
+        }
+        return res;
     }
     virtual bool as_bool() const override {
         return !val_obj.empty();

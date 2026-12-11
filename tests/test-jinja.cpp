@@ -3118,9 +3118,29 @@ static void test_string_parts(testing & t) {
         res = render_marked("{{ (a ~ b) | replace('x', 'y') }}");
         t.assert_true("a and b are still input", res.parts.size() == 1 && res.parts[0].mark == jinja::MARK_INPUT);
 
-        // mixed with template string, no longer input
+        // mixed with template string: input reached it, so it stays input (its special tokens must not be parsed)
         res = render_marked("{{ (a ~ '-') | replace('x', 'y') }}");
-        t.assert_true("a and template is not input", res.parts.size() == 1 && res.parts[0].mark == 0);
+        t.assert_true("a and template is still input", res.parts.size() == 1 && res.parts[0].mark == jinja::MARK_INPUT);
+
+        // every filter and operator that builds a string from input keeps it input
+        const auto all_input = [](const jinja::string & r) {
+            for (const auto & part : r.parts) {
+                if (!part.val.empty() && !part.is_input()) {
+                    return false;
+                }
+            }
+            return !r.parts.empty();
+        };
+        t.assert_true("tojson of input",       all_input(render_marked("{{ {'k': a} | tojson }}")));
+        t.assert_true("tojson of a key",        all_input(render_marked("{{ {a: 1} | tojson }}")));
+        t.assert_true("string of an array",     all_input(render_marked("{{ [a] | string }}")));
+        t.assert_true("join keeps the parts",   render_marked("{{ [a, a] | join('-') }}").parts.size() == 3);
+        t.assert_true("split: every piece",     all_input(render_marked("{{ (a ~ 'x' ~ a).split('x')[0] }}")));
+        t.assert_true("rsplit: every piece",    all_input(render_marked("{{ (a ~ 'x' ~ a).rsplit('x')[1] }}")));
+        t.assert_true("replace inserting input", all_input(render_marked("{{ 'yx' | replace('x', a) }}")));
+        t.assert_true("indent by input",       render_marked("{{ 'p\nq' | indent(a, true) }}").parts.front().is_input());
+        t.assert_true("iterated bytes",         all_input(render_marked("{% for c in a %}{{ c }}{% endfor %}")));
+        t.assert_true("indexed byte",           all_input(render_marked("{{ a[0] }}")));
 
         res = render_marked("{{ ab | upper }}");
         t.assert_true("one-to-one keeps the mark", res.parts.size() == 1 && res.parts[0].val == "X" && res.parts[0].mark == (jinja::MARK_INPUT | MARK_A | MARK_B));

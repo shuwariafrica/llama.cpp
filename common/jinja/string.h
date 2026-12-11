@@ -14,9 +14,10 @@ namespace jinja {
 // bit 0 (MARK_INPUT) is set on all input, other bits are defined by downstream code
 // transformations should handle the mark as follows:
 // - one-to-one (e.g., uppercase, lowercase): preserve the mark
-// - one-to-many (e.g., strip): all resulting parts keep the mark of the input string
-// - many-to-one (e.g., concat): resulting part gets the bits common to ALL input parts
-//   so it stays input only if ALL input parts are input
+// - one-to-many (e.g., strip, split): all resulting parts keep the mark of the input string
+// - many-to-one (e.g., replace, tojson): resulting part gets the bits common to ALL input parts, and MARK_INPUT if
+//   ANY input part is input, so text that came from input never becomes template text (its special tokens would
+//   then be parsed, letting input inject control tokens)
 constexpr uint32_t MARK_INPUT = 1u;
 
 // add MARK_INPUT to a non-zero mark
@@ -57,10 +58,14 @@ struct string {
     void hash_update(hasher & hash) const noexcept;
     // bits set in ALL parts, 0 if there is no part
     uint32_t common_mark() const;
+    // whether any part is input
+    bool any_input() const;
+    // the mark of the part holding byte `index`, 0 past the end
+    uint32_t mark_at(size_t index) const;
     bool is_uppercase() const;
     bool is_lowercase() const;
 
-    // add the bits common to ALL parts of other
+    // add the bits common to ALL parts of other, and MARK_INPUT if any part of other is input
     void mark_input_based_on(const string & other);
 
     string & append(const string & other);
