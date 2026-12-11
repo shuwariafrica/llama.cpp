@@ -144,6 +144,7 @@ class common_chat_peg_builder : public common_peg_parser_builder {
     common_peg_parser standard_json_tools(const std::string &              section_start,
                                           const std::string &              section_end,
                                           const common_json &              tools,
+                                          const common_chat_tool_choice &  tool_choice,
                                           bool                             parallel_tool_calls,
                                           bool                             force_tool_calls,
                                           const std::string &              name_key = "",
@@ -153,8 +154,7 @@ class common_chat_peg_builder : public common_peg_parser_builder {
                                           const std::string &              call_id_key = "",
                                           const std::string &              gen_call_id_key = "",
                                           const std::vector<std::string> & parameters_order = {},
-                                          bool                             accept_openai_wrapper = false,
-                                          const common_chat_tool_choice &  tool_choice = {});
+                                          bool                             accept_openai_wrapper = false);
 
     // Legacy-compatible helper for building XML/tagged style tool calls
     // Used by tests and manual parsers
@@ -167,6 +167,7 @@ class common_chat_peg_builder : public common_peg_parser_builder {
     // Used by LFM2 and similar templates
     // allow_undeclared: also accept calls to names not in tools (any identifier, any arguments)
     common_peg_parser python_style_tool_calls(const common_json & tools,
+                                              const common_chat_tool_choice & tool_choice,
                                               bool                           parallel_tool_calls,
                                               bool                           allow_json_literals,
                                               bool                           allow_undeclared = false);

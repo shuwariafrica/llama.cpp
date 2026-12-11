@@ -108,7 +108,7 @@ common_chat_params common_chat_params_init_cohere2moe(const common_chat_template
         auto require_tools = inputs.tool_choice == COMMON_CHAT_TOOL_CHOICE_REQUIRED;
 
         // <|START_ACTION|>[ {"tool_call_id": "0", "tool_name": "f", "parameters": {...}}, ... ]<|END_ACTION|>
-        auto tool_calls = p.standard_json_tools(ACTION_START, ACTION_END, inputs.tools, inputs.parallel_tool_calls,
+        auto tool_calls = p.standard_json_tools(ACTION_START, ACTION_END, inputs.tools, inputs.tool_choice, inputs.parallel_tool_calls,
                                                 /* force_tool_calls = */ true,
                                                 /* name_key         = */ "tool_name",
                                                 /* args_key         = */ "parameters",

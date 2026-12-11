@@ -168,7 +168,7 @@ static void test_example_native(testing & t) {
             // tool calling parser
             if (tc.tools.is_array() && !tc.tools.empty()) {
                 auto tool_call =
-                    p.standard_json_tools("<tool_call>[", "]</tool_call>", tc.tools, tc.parallel_tool_calls,
+                    p.standard_json_tools("<tool_call>[", "]</tool_call>", tc.tools, tc.tool_choice, tc.parallel_tool_calls,
                                           tc.tool_choice == COMMON_CHAT_TOOL_CHOICE_REQUIRED);
 
                 return p.sequence({ (reasoning_in_content ? p.eps() : reasoning), p.content(p.until("<tool_call>")),
@@ -499,7 +499,7 @@ static void test_example_qwen3_non_coder(testing & t) {
     auto tools  = create_tools();
     auto parser = build_chat_peg_parser([&](common_chat_peg_builder & p) {
         // tool calling parser using standard JSON format
-        auto tool_call = p.standard_json_tools("<tool_call>", "</tool_call>", tools, true, false);
+        auto tool_call = p.standard_json_tools("<tool_call>", "</tool_call>", tools, common_chat_tool_choice(), true, false);
 
         return p.sequence({ p.content(p.until("<tool_call>")), p.optional(p.space() + tool_call), p.end() });
     });

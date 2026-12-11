@@ -2092,6 +2092,7 @@ static void test_standard_json_tools_openai(testing & t) {
     auto parser = build_chat_peg_parser([&](common_chat_peg_builder & p) {
         auto tool_call = p.standard_json_tools(
             "<tool_call>", "</tool_call>", tools,
+            /* tool_choice */ common_chat_tool_choice(),
             /* parallel */ true,
             /* force */ false,
             /* name_key */ "function.name",
@@ -2138,6 +2139,7 @@ static void test_standard_json_tools_cohere(testing & t) {
     auto parser = build_chat_peg_parser([&](common_chat_peg_builder & p) {
         auto tool_call = p.standard_json_tools(
             "<|START_ACTION|>[", "]<|END_ACTION|>", tools,
+            /* tool_choice */ common_chat_tool_choice(),
             /* parallel */ true,
             /* force */ false,
             /* name_key */ "tool_name",
@@ -2184,6 +2186,7 @@ static void test_standard_json_tools_function_key(testing & t) {
     auto parser = build_chat_peg_parser([&](common_chat_peg_builder & p) {
         auto tool_call = p.standard_json_tools(
             "<tool_calls>[", "]</tool_calls>", tools,
+            /* tool_choice */ common_chat_tool_choice(),
             /* parallel */ true,
             /* force */ false,
             /* name_key */ "",  // Name is the key itself

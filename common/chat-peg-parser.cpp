@@ -560,8 +560,9 @@ common_peg_parser common_chat_peg_builder::python_or_json_value() {
 // Python-style tool calls: name(arg1="value1", arg2=123)
 // Used only by LFM2 for now, so we don't merge it into autoparser
 common_peg_parser common_chat_peg_builder::python_style_tool_calls(
-    const ordered_json & tools,
-    bool                 parallel_tool_calls,
+    const ordered_json &            tools,
+    const common_chat_tool_choice & tool_choice,
+    bool                            parallel_tool_calls,
     bool                 allow_json_literals,
     bool                 allow_undeclared) {
     if (!tools.is_array() || tools.empty()) {
@@ -577,6 +578,9 @@ common_peg_parser common_chat_peg_builder::python_style_tool_calls(
         }
         const auto &   function = tool_def.at("function");
         std::string    name     = function.at("name");
+        if (!tool_choice.allows(name)) {
+            continue;
+        }
         ordered_json   params   = common_chat_tool_parameters(function);
 
         auto args = eps();
@@ -924,6 +928,7 @@ common_peg_parser common_chat_peg_builder::standard_json_tools(
                                                        const std::string &              section_start,
                                                        const std::string &              section_end,
                                                        const ordered_json &             tools,
+                                                       const common_chat_tool_choice &  tool_choice,
                                                        bool                             parallel_tool_calls,
                                                        bool                             force_tool_calls,
                                                        const std::string &              name_key,
@@ -933,8 +938,7 @@ common_peg_parser common_chat_peg_builder::standard_json_tools(
                                                        const std::string &              call_id_key,
                                                        const std::string &              gen_call_id_key,
                                                        const std::vector<std::string> & parameters_order,
-                                                       bool                             accept_openai_wrapper,
-                                                       const common_chat_tool_choice &  tool_choice) {
+                                                       bool                             accept_openai_wrapper) {
     if (!tools.is_array() || tools.empty()) {
         return eps();
     }
