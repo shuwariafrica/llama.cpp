@@ -4133,6 +4133,10 @@ bool llama_model_has_decoder(const llama_model * model) {
     }
 }
 
+bool llama_model_has_trunk(const llama_model * model) {
+    return model->has_trunk;
+}
+
 llama_token llama_model_decoder_start_token(const llama_model * model) {
     return model->hparams.dec_start_token_id;
 }
@@ -4245,7 +4249,7 @@ void llama_model_base::create_tensor_qkv(llama_layer & layer, int bid,
     }
 }
 
-llama_model_base::nextn_flags_t llama_model_base::nextn_flags(llama_model_loader & ml, llm_tensor trunk_probe) const {
+llama_model_base::nextn_flags_t llama_model_base::nextn_flags(llama_model_loader & ml, llm_tensor trunk_probe) {
     int trunk = 0;
     int mtp   = 0;
 
@@ -4259,7 +4263,12 @@ llama_model_base::nextn_flags_t llama_model_base::nextn_flags(llama_model_loader
         }
     }
 
+    has_trunk = trunk == 0;
+
     if (!ml.load_mtp) {
+        if (!has_trunk) {
+            throw std::runtime_error("the file holds only the NextN layers, and MTP layers are not loaded (load_mtp is false)");
+        }
         mtp |= TENSOR_SKIP;
     }
 

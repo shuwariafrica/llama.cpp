@@ -833,6 +833,9 @@ struct llama_model {
     // see llama_model_set_attn_rot
     bool attn_rot = true;
 
+    // false when the file holds only the NextN layers (see llama_model_has_trunk)
+    bool has_trunk = true;
+
     // for classifier models
     std::vector<std::string> classifier_labels;
     std::vector<std::string> decision_labels;
@@ -1131,7 +1134,8 @@ struct llama_model_base : public llama_model {
         int trunk; // TENSOR_NOT_REQUIRED when the file holds only the NextN layers
         int mtp;   // TENSOR_NOT_REQUIRED when the file holds only the trunk, TENSOR_SKIP when MTP is not loaded
     };
-    nextn_flags_t nextn_flags(llama_model_loader & ml, llm_tensor trunk_probe = LLM_TENSOR_ATTN_NORM) const;
+    // records whether the file holds the trunk, and throws for a file that holds only NextN layers when they are not loaded
+    nextn_flags_t nextn_flags(llama_model_loader & ml, llm_tensor trunk_probe = LLM_TENSOR_ATTN_NORM);
 
     // helper: read the prism.hadamard metadata and record which weights are folded
     void load_hparams_hadamard(llama_model_loader & ml);

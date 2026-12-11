@@ -4628,6 +4628,11 @@ llama_context * llama_init_from_model(
         return nullptr;
     }
 
+    if (params.ctx_type == LLAMA_CONTEXT_TYPE_DEFAULT && !llama_model_has_trunk(model)) {
+        LLAMA_LOG_WARN("%s: default context requested but model contains only its NextN layers\n", __func__);
+        return nullptr;
+    }
+
     try {
         auto * ctx = new llama_context(*model, params);
         const auto & cparams = ctx->get_cparams();
