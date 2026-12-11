@@ -434,7 +434,15 @@ const func_builtins & global_builtins() {
             // get current time
             // TODO: make sure this is the same behavior as Python's strftime
             char buf[100];
-            if (std::strftime(buf, sizeof(buf), format.c_str(), std::localtime(&args.ctx.current_time))) {
+            // the time the caller gave, at its offset (else local), read without std::localtime's shared buffer
+            std::tm tm{};
+            const std::time_t t = args.ctx.current_time + (args.ctx.utc_offset ? *args.ctx.utc_offset : 0);
+#if defined(_WIN32)
+            const bool ok = args.ctx.utc_offset ? gmtime_s(&tm, &t) == 0 : localtime_s(&tm, &t) == 0;
+#else
+            const bool ok = args.ctx.utc_offset ? gmtime_r(&t, &tm) != nullptr : localtime_r(&t, &tm) != nullptr;
+#endif
+            if (ok && std::strftime(buf, sizeof(buf), format.c_str(), &tm)) {
                 return mk_val<value_string>(std::string(buf));
             } else {
                 throw raised_exception("strftime_now: failed to format time");

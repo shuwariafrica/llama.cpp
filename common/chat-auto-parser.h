@@ -65,6 +65,7 @@ struct generation_params {
     common_chat_msg                       continue_msg;
     bool                                  enable_thinking        = true;
     std::chrono::system_clock::time_point now                    = std::chrono::system_clock::now();
+    std::optional<std::chrono::seconds>   utc_offset;
     json                                  extra_context;
     bool                                  add_bos       = false;
     bool                                  add_eos       = false;

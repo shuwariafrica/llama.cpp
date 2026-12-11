@@ -35,13 +35,19 @@
 
 using json = common_json;
 
-static std::string format_time(const std::chrono::system_clock::time_point & now, const std::string & format) {
-    auto               time       = std::chrono::system_clock::to_time_t(now);
-    auto               local_time = *std::localtime(&time);
+// `now` at `offset` when given, else in the process's local time zone
+static std::string format_time(const std::chrono::system_clock::time_point & now, const std::optional<std::chrono::seconds> & offset,
+                               const std::string & format) {
+    const std::time_t time = std::chrono::system_clock::to_time_t(now) + (offset ? (std::time_t) offset->count() : 0);
+    std::tm tm{};
+#if defined(_WIN32)
+    if (offset) { gmtime_s(&tm, &time); } else { localtime_s(&tm, &time); }
+#else
+    if (offset) { gmtime_r(&time, &tm); } else { localtime_r(&time, &tm); }
+#endif
     std::ostringstream ss;
-    ss << std::put_time(&local_time, format.c_str());
-    auto res = ss.str();
-    return res;
+    ss << std::put_time(&tm, format.c_str());
+    return ss.str();
 }
 
 static json safe_args_parse(const std::string & to_parse) {
@@ -1175,6 +1181,9 @@ common_chat_prompt common_chat_template_direct_apply_impl(
     const std::optional<json> & tools_override,
     const std::optional<json> & additional_context) {
     jinja::context ctx(tmpl.source());
+    // strftime_now reads the time the caller gave, not the clock
+    ctx.current_time = std::chrono::system_clock::to_time_t(inputs.now);
+    ctx.utc_offset   = inputs.utc_offset ? std::optional<long>((long) inputs.utc_offset->count()) : std::nullopt;
 
     // messages_override is already built for this template, do not touch its content parts
     json inp = json{
@@ -1356,11 +1365,11 @@ static void trim_all_content(std::vector<common_chat_msg> & messages) {
 
 }
 
-static json common_chat_extra_context() {
+// the date a template may print, from the time the caller gave (common_chat_templates_inputs::now)
+static json common_chat_extra_context(const std::chrono::system_clock::time_point & now, const std::optional<std::chrono::seconds> & offset) {
     json ctx = json::object();
-    std::chrono::system_clock::time_point now = std::chrono::system_clock::now();
-    std::string datetime_str = format_time(now, "%b %d %Y");
-    std::string date_str = format_time(now, "%d %b %Y");
+    std::string datetime_str = format_time(now, offset, "%b %d %Y");
+    std::string date_str = format_time(now, offset, "%d %b %Y");
     ctx["datetime"] = datetime_str;
     ctx["date_string"] = date_str;
     return ctx;
@@ -1624,6 +1633,7 @@ static common_chat_params common_chat_templates_apply_jinja(const struct common_
     params.enable_thinking       = inputs.enable_thinking;
     params.grammar               = inputs.grammar;
     params.now                   = inputs.now;
+    params.utc_offset            = inputs.utc_offset;
     params.add_generation_prompt = inputs.add_generation_prompt;
     params.add_bos               = tmpls->add_bos;
     params.add_eos               = tmpls->add_eos;
@@ -1670,7 +1680,7 @@ static common_chat_params common_chat_templates_apply_jinja(const struct common_
         workaround::func_args_not_string(params.messages);
     }
 
-    params.extra_context = common_chat_extra_context();
+    params.extra_context = common_chat_extra_context(params.now, params.utc_offset);
     for (auto el : inputs.chat_template_kwargs) {
         params.extra_context[el.first] = json::parse(el.second);
     }

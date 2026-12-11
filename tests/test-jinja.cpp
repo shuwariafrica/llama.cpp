@@ -3126,6 +3126,18 @@ static void test_string_parts(testing & t) {
         t.assert_true("one-to-one keeps the mark", res.parts.size() == 1 && res.parts[0].val == "X" && res.parts[0].mark == (jinja::MARK_INPUT | MARK_A | MARK_B));
     });
 
+    t.test("strftime_now reads the time the caller gave, at its offset", [](testing & t) {
+        const std::string tmpl = "{{ strftime_now('%Y-%m-%d %H:%M') }}";
+        jinja::lexer lexer;
+        jinja::program ast = jinja::parse_from_tokens(lexer.tokenize(tmpl));
+        jinja::context ctx(tmpl);
+        ctx.current_time = 365 * 86400;          // 1971-01-01 00:00 UTC
+        ctx.utc_offset   = 3 * 3600 + 17 * 60;   // an offset no time zone uses, so the process's zone cannot match it
+        jinja::runtime runtime(ctx);
+        const std::string out = runtime.gather_string_parts(runtime.execute(ast))->as_string().str();
+        t.assert_true("1971-01-01 03:17 at UTC+03:17, not the clock: " + out, out == "1971-01-01 03:17");
+    });
+
     t.test("value_mark_input", [](testing & t) {
         constexpr uint32_t MARK_A = 1u << 1;
         constexpr uint32_t MARK_B = 1u << 2;

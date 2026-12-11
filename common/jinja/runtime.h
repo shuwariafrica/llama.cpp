@@ -1,5 +1,7 @@
 #pragma once
 
+#include <optional>
+
 #include "lexer.h"
 #include "value.h"
 
@@ -55,6 +57,8 @@ using visitor_fn = std::function<void(bool, const statement *, std::vector<visit
 struct context {
     std::shared_ptr<std::string> src; // for debugging; use shared_ptr to avoid copying on scope creation
     std::time_t current_time; // for functions that need current time
+    // the UTC offset current_time is rendered at; unset, the process's local time zone
+    std::optional<long> utc_offset;
 
     bool is_get_stats = false; // whether to collect stats
 
@@ -79,6 +83,7 @@ struct context {
     context(const context & parent) :
         src(parent.src),
         current_time(parent.current_time),
+        utc_offset(parent.utc_offset),
         is_get_stats(parent.is_get_stats),
         macro_depth(parent.macro_depth),
         // child scope: own variables only, lookups fall back to the parent (which must outlive this scope)
