@@ -2368,7 +2368,17 @@ int llama_context::decode(const llama_batch_ext & batch_inp) {
         ggml_backend_event_wait(h_nextn_backend, ev_h_nextn_read.get());
     }
 
+    bool first_ubatch = true;
+
     do {
+        // A request to stop is honoured between ubatches on every backend, not only inside a backend that polls
+        // it per node (only the CPU backend does); the ubatches already processed stay in the memory, as they do
+        // for an abort inside one.
+        if (!first_ubatch && abort_callback != nullptr && abort_callback(abort_callback_data)) {
+            return 2;
+        }
+        first_ubatch = false;
+
         const auto & ubatch = mctx->get_ubatch();
 
         // count the outputs in this ubatch
